@@ -59,6 +59,24 @@ pnpm dev                      # 日常开发：起数据库 → 应用迁移 →
 > 任务和调试用的是非交互登录 shell，只读 `~/.zprofile`；把 nvm 的初始化
 > 也写进 `~/.zprofile` 即可（`.zshrc` 只被交互 shell 读）。
 
+### 端口被占用
+
+启动时报 `Error: listen EADDRINUSE: address already in use :::3000`，说明上一次
+的进程还活着：
+
+```bash
+lsof -nP -iTCP:3000 -sTCP:LISTEN   # 看是谁占着
+pkill -f "grammar-pool"             # 按路径杀，父子进程一起清掉
+```
+
+`nest start --watch` 派生了两个进程：nest CLI 负责编译和监听，真正 listen 端口
+的是它派生的 `node dist/main`。所以只杀 nest CLI 是不够的——应用会变成孤儿进程
+继续占着 3000，下一次启动就报 EADDRINUSE。按路径 `pkill -f "grammar-pool"`
+才能把两层一起清掉。
+
+另外，应用启动失败（比如端口被占）时 watch 进程**不会退出**，它会等下一次文件
+改动再重启。这时任务面板看着像"没反应"，同样用上面的 `pkill` 收掉。
+
 ## 常用命令
 
 | 命令                                | 作用                                           |
