@@ -1,0 +1,342 @@
+// Grammar Pool data model.
+// Table and column names are snake_case; Prisma Client exposes camelCase fields.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// Where the content of a grammar item came from.
+enum GrammarSource {
+  /// Typed in by the learner.
+  MANUAL
+  /// Drafted by the language model and edited by the learner before saving.
+  AI_ASSISTED
+}
+
+enum ExerciseType {
+  /// Fill the blank(s) in a sentence.
+  CLOZE
+  /// Pick one of the given options.
+  CHOICE
+  /// Rewrite a sentence that contains a mistake.
+  CORRECTION
+  /// Translate a Chinese sentence into English.
+  TRANSLATION
+}
+
+/// How well the learner remembered a card during a review.
+enum ReviewRating {
+  /// Could not recall it: the card goes back to the first step.
+  FORGOT
+  /// Recalled with difficulty: the card repeats its current step.
+  HARD
+  /// Recalled: the card moves one step up.
+  GOOD
+  /// Recalled effortlessly: the card moves two steps up.
+  EASY
+}
+
+enum CardStatus {
+  /// Never reviewed.
+  NEW
+  /// Within the short, same-day steps of the curve.
+  LEARNING
+  /// On the day-scale steps of the curve.
+  REVIEW
+  /// Past the last step: no longer scheduled.
+  MASTERED
+}
+
+enum AiTask {
+  GRAMMAR_SUGGESTION
+  EXERCISE_GENERATION
+  ANSWER_CHECK
+}
+
+enum AiGenerationStatus {
+  SUCCESS
+  FAILED
+}
+
+model User {
+  id           String @id @default(uuid()) @db.Uuid
+  email        String @unique @db.VarChar(255)
+  passwordHash String @map("password_hash")
+  displayName  String @map("display_name") @db.VarChar(80)
+  /// IANA time zone, e.g. "Asia/Shanghai". Day boundaries follow it.
+  timezone     String @default("Asia/Shanghai") @db.VarChar(64)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  grammarItems        GrammarItem[]
+  reviewCards         ReviewCard[]
+  reviewLogs          ReviewLog[]
+  exercises           Exercise[]
+  exerciseAttempts    ExerciseAttempt[]
+  mistakes            MistakeEntry[]
+  aiGenerations       AiGeneration[]
+  notificationSetting NotificationSetting?
+
+  @@map("users")
+}
+
+model GrammarItem {
+  id          String        @id @default(uuid()) @db.Uuid
+  userId      String        @map("user_id") @db.Uuid
+  title       String        @db.VarChar(200)
+  /// Free-form category, e.g. "时态" or "从句".
+  category    String        @db.VarChar(80)
+  tags        String[]      @default([])
+  /// One-line gist shown in lists and as the recall cue.
+  summary     String        @db.VarChar(500)
+  /// Markdown: what the grammar point means and how it is formed.
+  explanation String        @db.Text
+  /// Markdown: usage, collocations, register and other caveats.
+  usageNotes  String        @map("usage_notes") @db.Text
+  /// 1 (basic) to 5 (advanced).
+  difficulty  Int           @default(3) @db.SmallInt
+  source      GrammarSource @default(MANUAL)
+
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  /// Soft delete: the row stays so review history keeps its meaning.
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  examples      GrammarExample[]
+  pitfalls      GrammarPitfall[]
+  exercises     Exercise[]
+  reviewCard    ReviewCard?
+  mistakes      MistakeEntry[]
+  reviewLogs    ReviewLog[]
+  aiGenerations AiGeneration[]
+
+  @@index([userId, deletedAt, createdAt])
+  @@index([userId, category])
+  @@map("grammar_items")
+}
+
+model GrammarExample {
+  id            String  @id @default(uuid()) @db.Uuid
+  grammarItemId String  @map("grammar_item_id") @db.Uuid
+  sentence      String  @db.Text
+  /// Chinese translation of the sentence.
+  translation   String  @db.Text
+  note          String? @db.Text
+  sortOrder     Int     @default(0) @map("sort_order") @db.SmallInt
+
+  grammarItem GrammarItem @relation(fields: [grammarItemId], references: [id], onDelete: Cascade)
+
+  @@index([grammarItemId, sortOrder])
+  @@map("grammar_examples")
+}
+
+/// A common mistake: a wrong sentence next to the correct one.
+model GrammarPitfall {
+  id            String  @id @default(uuid()) @db.Uuid
+  grammarItemId String  @map("grammar_item_id") @db.Uuid
+  wrong         String  @db.Text
+  correct       String  @db.Text
+  explanation   String? @db.Text
+  sortOrder     Int     @default(0) @map("sort_order") @db.SmallInt
+
+  grammarItem GrammarItem @relation(fields: [grammarItemId], references: [id], onDelete: Cascade)
+
+  @@index([grammarItemId, sortOrder])
+  @@map("grammar_pitfalls")
+}
+
+/// A practice question attached to a grammar item.
+model Exercise {
+  id              String       @id @default(uuid()) @db.Uuid
+  userId          String       @map("user_id") @db.Uuid
+  grammarItemId   String       @map("grammar_item_id") @db.Uuid
+  type            ExerciseType
+  /// The question. CLOZE and CORRECTION put the sentence here; TRANSLATION puts the Chinese sentence.
+  prompt          String       @db.Text
+  /// The choices of a CHOICE question; empty for the other types.
+  options         String[]     @default([])
+  /// The expected answer.
+  answer          String       @db.Text
+  /// Other answers that are just as good, for exact-match grading.
+  acceptedAnswers String[]     @default([]) @map("accepted_answers")
+  explanation     String       @db.Text
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user        User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  grammarItem GrammarItem       @relation(fields: [grammarItemId], references: [id], onDelete: Cascade)
+  attempts    ExerciseAttempt[]
+  mistake     MistakeEntry?
+
+  @@index([grammarItemId])
+  @@index([userId, createdAt])
+  @@map("exercises")
+}
+
+model ExerciseAttempt {
+  id         String  @id @default(uuid()) @db.Uuid
+  userId     String  @map("user_id") @db.Uuid
+  exerciseId String  @map("exercise_id") @db.Uuid
+  answer     String  @db.Text
+  isCorrect  Boolean @map("is_correct")
+  /// The grader's comment, for the types that the language model judges.
+  feedback   String? @db.Text
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  exercise Exercise @relation(fields: [exerciseId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([exerciseId])
+  @@map("exercise_attempts")
+}
+
+/// A wrong answer kept for review. One row per exercise: a later miss reopens it.
+model MistakeEntry {
+  id            String    @id @default(uuid()) @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  grammarItemId String    @map("grammar_item_id") @db.Uuid
+  exerciseId    String    @unique @map("exercise_id") @db.Uuid
+  wrongAnswer   String    @map("wrong_answer") @db.Text
+  /// The learner's own note about why they missed it.
+  note          String?   @db.Text
+  resolvedAt    DateTime? @map("resolved_at") @db.Timestamptz(3)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  grammarItem GrammarItem @relation(fields: [grammarItemId], references: [id], onDelete: Cascade)
+  exercise    Exercise    @relation(fields: [exerciseId], references: [id], onDelete: Cascade)
+
+  @@index([userId, resolvedAt, createdAt])
+  @@index([grammarItemId])
+  @@map("mistake_entries")
+}
+
+/// The learner's place on the Ebbinghaus ladder for one grammar item.
+model ReviewCard {
+  id              String     @id @default(uuid()) @db.Uuid
+  userId          String     @map("user_id") @db.Uuid
+  grammarItemId   String     @unique @map("grammar_item_id") @db.Uuid
+  /// Index into the interval ladder; 0 is the first step.
+  stage           Int        @default(0) @db.SmallInt
+  status          CardStatus @default(NEW)
+  /// Length of the interval that led to `nextReviewAt`.
+  intervalMinutes Int        @default(0) @map("interval_minutes")
+  nextReviewAt    DateTime   @map("next_review_at") @db.Timestamptz(3)
+  lastReviewedAt  DateTime?  @map("last_reviewed_at") @db.Timestamptz(3)
+  /// Set by the first review, so the daily new-card limit can be counted.
+  startedAt       DateTime?  @map("started_at") @db.Timestamptz(3)
+  reviewCount     Int        @default(0) @map("review_count")
+  /// How often the card fell back to the first step.
+  lapseCount      Int        @default(0) @map("lapse_count")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  grammarItem GrammarItem @relation(fields: [grammarItemId], references: [id], onDelete: Cascade)
+  reviewLogs  ReviewLog[]
+
+  @@index([userId, status, nextReviewAt])
+  @@map("review_cards")
+}
+
+/// One review of one card. Kept after the card or item is removed, for statistics.
+model ReviewLog {
+  id              String       @id @default(uuid()) @db.Uuid
+  userId          String       @map("user_id") @db.Uuid
+  cardId          String?      @map("card_id") @db.Uuid
+  grammarItemId   String?      @map("grammar_item_id") @db.Uuid
+  rating          ReviewRating
+  stageBefore     Int          @map("stage_before") @db.SmallInt
+  stageAfter      Int          @map("stage_after") @db.SmallInt
+  intervalMinutes Int          @map("interval_minutes")
+  reviewedAt      DateTime     @default(now()) @map("reviewed_at") @db.Timestamptz(3)
+  /// How long the learner spent on the card, when the client reports it.
+  durationMs      Int?         @map("duration_ms")
+
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  card        ReviewCard?  @relation(fields: [cardId], references: [id], onDelete: SetNull)
+  grammarItem GrammarItem? @relation(fields: [grammarItemId], references: [id], onDelete: SetNull)
+
+  @@index([userId, reviewedAt])
+  @@index([cardId])
+  @@map("review_logs")
+}
+
+/// Every call to the language model: what was asked, what came back and what it cost.
+model AiGeneration {
+  id            String             @id @default(uuid()) @db.Uuid
+  userId        String             @map("user_id") @db.Uuid
+  grammarItemId String?            @map("grammar_item_id") @db.Uuid
+  task          AiTask
+  status        AiGenerationStatus
+  model         String             @db.VarChar(120)
+  promptVersion String             @map("prompt_version") @db.VarChar(40)
+  input         Json
+  output        Json?
+  error         String?            @db.Text
+  inputTokens   Int                @default(0) @map("input_tokens")
+  outputTokens  Int                @default(0) @map("output_tokens")
+  durationMs    Int                @map("duration_ms")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  grammarItem GrammarItem? @relation(fields: [grammarItemId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([grammarItemId])
+  @@map("ai_generations")
+}
+
+/// When and where to send the daily "you have cards due" email.
+model NotificationSetting {
+  id              String    @id @default(uuid()) @db.Uuid
+  userId          String    @unique @map("user_id") @db.Uuid
+  enabled         Boolean   @default(false)
+  email           String    @db.VarChar(255)
+  /// Local time of day as "HH:mm" in the user's time zone.
+  notifyAt        String    @default("20:00") @map("notify_at") @db.VarChar(5)
+  /// The local date (YYYY-MM-DD) the reminder job last looked at this learner, so one day sends one mail.
+  lastCheckedDate String?   @map("last_checked_date") @db.VarChar(10)
+  lastSentAt      DateTime? @map("last_sent_at") @db.Timestamptz(3)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([enabled, notifyAt])
+  @@map("notification_settings")
+}
+
+/// Refresh tokens of @nestjs/authentication, stored by their SHA-256 hash.
+model RefreshToken {
+  id              String    @id
+  familyId        String    @map("family_id")
+  userId          String    @map("user_id") @db.Uuid
+  createdAt       DateTime  @map("created_at") @db.Timestamptz(3)
+  expiresAt       DateTime  @map("expires_at") @db.Timestamptz(3)
+  familyExpiresAt DateTime  @map("family_expires_at") @db.Timestamptz(3)
+  usedAt          DateTime? @map("used_at") @db.Timestamptz(3)
+  /// A family counts as revoked when any of its tokens is.
+  revoked         Boolean   @default(false)
+  claims          Json?
+
+  @@index([familyId])
+  @@index([userId])
+  @@index([familyExpiresAt])
+  @@map("refresh_tokens")
+}
