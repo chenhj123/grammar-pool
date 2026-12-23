@@ -32,19 +32,39 @@
 ```bash
 pnpm install
 cp .env.example .env          # 填入 AI_API_KEY；JWT_SECRET 已给一个本地值，生产环境请重新生成
-pnpm db:up                    # 启动 PostgreSQL 容器
-pnpm prisma:deploy            # 应用数据库迁移
-pnpm prisma:seed              # 可选：写入演示账号和示例数据
-pnpm start:dev
+pnpm setup                    # 首次安装：起数据库 → 生成 client → 应用迁移 → 写入演示数据
+pnpm dev                      # 日常开发：起数据库 → 应用迁移 → watch 模式启动 API
 ```
 
-- 接口文档（开发环境）：<http://localhost:3000/api/v1/docs>
+日常开发只需要最后一条 `pnpm dev`：它先把 PostgreSQL 容器拉起来并**等到健康**，
+再应用迁移，最后以 watch 模式启动服务，改代码自动重启。
+
+- 接口文档（开发环境）：<http://localhost:3000/docs>
+- 健康检查：<http://localhost:3000/api/v1/health/ready>
 - 演示账号：`demo@example.com` / `grammar-pool-demo`
+
+### 在 VSCode 里
+
+| 操作          | 说明                                  |
+| ------------- | ------------------------------------- |
+| `Cmd+Shift+B` | 运行默认任务 `dev`，等价于 `pnpm dev` |
+| `Cmd+Shift+P` | 打开命令面板搜 `Tasks` 可选其他任务   |
+| `F5`          | 调试 API，断点直接生效                |
+
+`.vscode/tasks.json` 里 `dev` 是默认的 build 任务，所以 `Cmd+Shift+B` 直接跑它。
+可选任务还有 `setup`、`db:up`、`db:down`、`db:logs`、`test`。
+`.vscode/launch.json` 提供 F5 的调试配置。
+
+> VSCode 从 Dock 启动时继承的是系统的干净 PATH，`node` 可能不在里面。
+> 任务和调试用的是非交互登录 shell，只读 `~/.zprofile`；把 nvm 的初始化
+> 也写进 `~/.zprofile` 即可（`.zshrc` 只被交互 shell 读）。
 
 ## 常用命令
 
 | 命令                                | 作用                                           |
 | ----------------------------------- | ---------------------------------------------- |
+| `pnpm dev`                          | 起数据库 → 应用迁移 → watch 模式启动 API       |
+| `pnpm setup`                        | 首次安装：生成 client、应用迁移、写入演示数据  |
 | `pnpm start:dev`                    | 开发模式运行，代码变更自动重启                 |
 | `pnpm build` / `pnpm start:prod`    | 构建并以生产模式运行                           |
 | `pnpm typecheck`                    | 类型检查                                       |
@@ -53,6 +73,7 @@ pnpm start:dev
 | `pnpm test`                         | 单元测试                                       |
 | `pnpm test:e2e`                     | 端到端测试（进程内 PostgreSQL，不需要 Docker） |
 | `pnpm db:up` / `pnpm db:down`       | 启动 / 停止数据库容器                          |
+| `pnpm db:logs`                      | 跟踪数据库日志                                 |
 | `pnpm prisma:migrate`               | 开发时创建并应用迁移                           |
 | `pnpm prisma:deploy`                | 应用已有迁移（发布时使用）                     |
 | `pnpm prisma:seed`                  | 写入演示数据                                   |

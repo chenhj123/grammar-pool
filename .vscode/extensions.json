@@ -1,0 +1,8 @@
+{
+  "recommendations": [
+    "bradley.prisma",
+    "vitest.explorer",
+    "ms-azuretools.vscode-containers",
+    "editorconfig.editorconfig"
+  ]
+}

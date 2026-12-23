@@ -1,0 +1,60 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "dev",
+      "detail": "起数据库容器 → 跑迁移 → 以 watch 模式启动 API",
+      "type": "shell",
+      "command": "pnpm dev",
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "problemMatcher": ["$tsc-watch"],
+      "presentation": {
+        "panel": "dedicated",
+        "clear": true,
+        "reveal": "always"
+      }
+    },
+    {
+      "label": "setup: 首次安装或改了 schema",
+      "detail": "生成 Prisma client → 应用迁移 → 写入演示数据",
+      "type": "shell",
+      "command": "pnpm setup",
+      "problemMatcher": []
+    },
+    {
+      "label": "db:up",
+      "detail": "启动 PostgreSQL 容器，等到健康再返回",
+      "type": "shell",
+      "command": "pnpm db:up",
+      "problemMatcher": []
+    },
+    {
+      "label": "db:down",
+      "detail": "停止容器，数据卷保留",
+      "type": "shell",
+      "command": "pnpm db:down",
+      "problemMatcher": []
+    },
+    {
+      "label": "db:logs",
+      "detail": "跟踪 PostgreSQL 日志",
+      "type": "shell",
+      "command": "pnpm db:logs",
+      "problemMatcher": []
+    },
+    {
+      "label": "test",
+      "detail": "跑单元测试与端到端测试",
+      "type": "shell",
+      "command": "pnpm test && pnpm test:e2e",
+      "group": {
+        "kind": "test",
+        "isDefault": true
+      },
+      "problemMatcher": []
+    }
+  ]
+}
